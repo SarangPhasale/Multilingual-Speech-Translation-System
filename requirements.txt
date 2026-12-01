@@ -1,0 +1,16 @@
+numpy>=1.24.0
+sounddevice>=0.4.6
+faster-whisper>=1.0.0
+translators>=5.8.0
+indic-transliteration>=2.1.0
+httpx>=0.24.0
+httpcore>=0.17.0
+h11>=0.14.0
+idna>=3.4
+Flask
+numpy>=1.24.0
+faster-whisper>=1.0.0
+translators>=5.8.0
+indic-transliteration>=2.1.0
+gTTS
+
