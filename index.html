@@ -1,0 +1,292 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title> Voice Translator</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="/"></a>
+    <span class="status"><span class="dot"></span>Voice Studio</span>
+  </header>
+
+  <main class="page">
+    <section class="hero">
+      <p class="eyebrow">SPEECH · LANGUAGE · UNDERSTANDING</p>
+      <h1>Speech to<br><span>Text</span></h1>
+      <p class="subtitle">
+        Speak naturally. Translate clearly. Get text, a summary,
+        and audio in your chosen language.
+      </p>
+    </section>
+
+    <section class="workspace">
+      <div class="panel">
+        <div class="section-heading">
+          <div>
+            <span class="step">01</span>
+            <h2>Your input</h2>
+          </div>
+          <span class="tag">VOICE / TEXT</span>
+        </div>
+
+        <div class="record-box">
+          <button id="recordBtn" class="record-button" type="button"
+                  aria-label="Start microphone recording">🎙</button>
+          <h3 id="recordTitle">Record your voice</h3>
+          <p id="recordStatus">Allow microphone access when prompted.</p>
+          <button id="stopBtn" class="secondary" disabled type="button">
+            Stop recording
+          </button>
+        </div>
+
+        <div class="or-divider"><span>OR UPLOAD AUDIO</span></div>
+        <input type="file" id="audioFile"
+               accept="audio/*,.wav,.mp3,.m4a,.webm,.ogg,.flac">
+
+        <button id="transcribeBtn" class="primary" type="button">
+          Transcribe audio →
+        </button>
+<label for="inputText">Recognized speech (original language)</label>
+
+<textarea
+  id="inputText"
+  rows="6"
+  placeholder="Speak in Hindi, Marathi, English, or another supported language. Your speech will appear here in its original script."
+  aria-describedby="charCount"
+></textarea>
+        <div class="field-footer">
+          <span id="charCount">0 characters</span>
+          <button id="clearBtn" class="text-button" type="button">Clear</button>
+        </div>
+
+        <label for="target">Translate into</label>
+        <select id="target">
+          {% for code, name in languages.items() %}
+          <option value="{{ code }}" {% if code == 'en' %}selected{% endif %}>
+            {{ name }}
+          </option>
+          {% endfor %}
+        </select>
+
+        <button id="translateBtn" class="primary" type="button">
+          Translate & summarize →
+        </button>
+      </div>
+
+      <div class="panel output-panel">
+        <div class="section-heading">
+          <div>
+            <span class="step">02</span>
+            <h2>Your results</h2>
+          </div>
+          <span class="tag">OUTPUT</span>
+        </div>
+
+        <div id="message" class="message" role="status">
+          Your results will appear here.
+        </div>
+
+        <div class="result-card">
+          <div class="result-heading">
+            <h3>Translation</h3>
+            <button class="text-button" data-copy="translation" type="button">Copy</button>
+          </div>
+          <p id="translation" class="result-text">Waiting for input…</p>
+        </div>
+
+        <div class="result-card highlight">
+          <div class="result-heading">
+            <h3>Input summary</h3>
+            <button class="text-button" data-copy="summary" type="button">Copy</button>
+          </div>
+          <p id="summary" class="result-text">Your original input summary.</p>
+        </div>
+
+        <div class="result-card">
+          <div class="result-heading">
+            <h3>Translation summary</h3>
+            <button class="text-button" data-copy="translatedSummary" type="button">Copy</button>
+          </div>
+          <p id="translatedSummary" class="result-text">Your translated summary.</p>
+        </div>
+
+        <div class="result-card">
+          <h3>Romanized text</h3>
+          <p id="transliteration" class="result-text">Available for Hindi and Marathi.</p>
+        </div>
+
+        <div class="result-card">
+          <h3>Listen to translation</h3>
+          <audio id="audioPlayer" controls></audio>
+          <a id="downloadAudio" class="download" hidden download="translation.mp3">
+            Download translated audio ↓
+          </a>
+        </div>
+
+        <p class="disclaimer">
+          Review the transcript and translation before relying on them.
+          Recognition and translation may contain errors.
+        </p>
+      </div>
+    </section>
+
+    <footer>VAANI · Multilingual Speech Assistant</footer>
+  </main>
+
+<script>
+const $ = id => document.getElementById(id);
+let recorder = null;
+let chunks = [];
+let recordedBlob = null;
+let recordingStream = null;
+
+function showMessage(text, error = false) {
+  $("message").textContent = text;
+  $("message").className = error ? "message error" : "message";
+}
+
+function setBusy(button, busy, label) {
+  button.disabled = busy;
+  if (busy) {
+    button.dataset.oldLabel = button.textContent;
+    button.textContent = label;
+  } else if (button.dataset.oldLabel) {
+    button.textContent = button.dataset.oldLabel;
+  }
+}
+
+$("inputText").addEventListener("input", () => {
+  $("charCount").textContent = `${$("inputText").value.length} characters`;
+});
+
+$("clearBtn").addEventListener("click", () => {
+  $("inputText").value = "";
+  $("audioFile").value = "";
+  $("charCount").textContent = "0 characters";
+  recordedBlob = null;
+});
+
+$("recordBtn").addEventListener("click", async () => {
+  try {
+    recordingStream = await navigator.mediaDevices.getUserMedia({audio: true});
+    chunks = [];
+    const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? "audio/webm;codecs=opus" : "";
+    recorder = new MediaRecorder(recordingStream, mime ? {mimeType: mime} : {});
+    recorder.ondataavailable = e => {
+      if (e.data.size) chunks.push(e.data);
+    };
+    recorder.onstop = () => {
+      recordedBlob = new Blob(chunks, {type: recorder.mimeType || "audio/webm"});
+      $("recordStatus").textContent = "Recording ready. Click Transcribe audio.";
+      recordingStream.getTracks().forEach(track => track.stop());
+      recordingStream = null;
+    };
+    recorder.start();
+    $("recordBtn").disabled = true;
+    $("stopBtn").disabled = false;
+    $("recordTitle").textContent = "Recording…";
+    $("recordStatus").textContent = "Speak clearly into your microphone.";
+  } catch (e) {
+    showMessage("Microphone unavailable. Allow access or upload an audio file.", true);
+  }
+});
+
+$("stopBtn").addEventListener("click", () => {
+  if (recorder && recorder.state !== "inactive") recorder.stop();
+  $("recordBtn").disabled = false;
+  $("stopBtn").disabled = true;
+  $("recordTitle").textContent = "Recording stopped";
+});
+
+$("transcribeBtn").addEventListener("click", async () => {
+  const file = $("audioFile").files[0];
+  if (!file && !recordedBlob) {
+    showMessage("Please record or select an audio file.", true);
+    return;
+  }
+
+  const form = new FormData();
+  if (file) {
+    form.append("audio", file, file.name);
+  } else {
+    const ext = recordedBlob.type.includes("ogg") ? "ogg" : "webm";
+    form.append("audio", recordedBlob, `recording.${ext}`);
+  }
+
+  setBusy($("transcribeBtn"), true, "Transcribing…");
+  showMessage("Recognizing speech. Longer audio may take a little time.");
+
+  try {
+    const response = await fetch("/transcribe", {method: "POST", body: form});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Transcription failed.");
+
+    $("inputText").value = data.transcript;
+    $("charCount").textContent = `${data.transcript.length} characters`;
+    showMessage(`Detected language: ${data.detected_language}. Review the text before translating.`);
+  } catch (e) {
+    showMessage(e.message, true);
+  } finally {
+    setBusy($("transcribeBtn"), false);
+  }
+});
+
+$("translateBtn").addEventListener("click", async () => {
+  const text = $("inputText").value.trim();
+  if (!text) {
+    showMessage("Enter text or transcribe audio first.", true);
+    return;
+  }
+
+  setBusy($("translateBtn"), true, "Translating…");
+  showMessage("Translating, summarizing and generating speech…");
+
+  try {
+    const response = await fetch("/process", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({text, target: $("target").value})
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Processing failed.");
+
+    $("translation").textContent = data.translated;
+    $("summary").textContent = data.summary;
+    $("translatedSummary").textContent = data.translated_summary;
+    $("transliteration").textContent =
+      data.transliteration || "Romanization is not enabled for this language.";
+
+    $("audioPlayer").src = data.audio_url;
+    $("downloadAudio").href = data.audio_url;
+    $("downloadAudio").hidden = false;
+    showMessage("Complete. Review the results and listen to the translation.");
+  } catch (e) {
+    showMessage(e.message, true);
+  } finally {
+    setBusy($("translateBtn"), false);
+  }
+});
+
+document.querySelectorAll("[data-copy]").forEach(button => {
+  button.addEventListener("click", async () => {
+    const map = {
+      translation: "translation",
+      summary: "summary",
+      translatedSummary: "translatedSummary"
+    };
+    try {
+      await navigator.clipboard.writeText($(map[button.dataset.copy]).textContent);
+      showMessage("Text copied.");
+    } catch {
+      showMessage("Unable to copy text in this browser.", true);
+    }
+  });
+});
+</script>
+</body>
+</html>
